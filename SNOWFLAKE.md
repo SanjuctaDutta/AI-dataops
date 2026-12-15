@@ -58,21 +58,9 @@ You need permission to approve applications and assign roles in Azure.
 
 ### 1. Export Parquet from the notebook
 
-Do not load a Delta table's folder directly. It can also contain old files that are no longer part of the table. Export the current data to its own folder at the end of the notebook:
+`notebooks/employee_etl.py` already does this. It writes to `exports/employees/` in your container. Run it once before you continue.
 
-```python
-(
-    employees_df
-    .select("employee_id", "employee_name", "department")
-    .write.mode("overwrite")
-    .parquet(
-        "abfss://YOUR_CONTAINER@YOUR_ACCOUNT.dfs.core.windows.net"
-        "/exports/employees/"
-    )
-)
-```
-
-Change the names to match your DataFrame and columns. The exported names must match the Snowflake columns. Upper or lower case does not matter.
+Snowflake does not load the Delta folder directly, because it can also contain old files that are no longer part of the table.
 
 ### 2. Let Snowflake read the folder
 
