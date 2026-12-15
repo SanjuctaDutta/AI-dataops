@@ -7,6 +7,11 @@ from prompts.prompt import MONITORING_ANALYSIS_PROMPT
 from rag.retriever import search_docs_optional
 from tool.airflow_tool import get_dag_runs, get_task_instances, get_task_logs
 from tool.databricks_tool import get_run_details, get_task_output
+from tool.snowflake_tool import (
+    SnowflakeError,
+    get_snowflake_status,
+    is_configured
+)
 
 
 class MonitoringAgent:
@@ -43,6 +48,8 @@ class MonitoringAgent:
             for run_id in databricks_run_ids
         ]
 
+        snowflake = self.collect_snowflake(notes)
+
         chain = MONITORING_ANALYSIS_PROMPT | get_llm()
 
         response = chain.invoke(
@@ -50,6 +57,7 @@ class MonitoringAgent:
                 "question": question,
                 "airflow": {"dag_run": latest_run, "tasks": airflow_logs},
                 "databricks": databricks_runs or "Not available",
+                "snowflake": snowflake,
                 "history": history,
                 "notes": "\n".join(notes) or "None",
                 "documentation": search_docs_optional(question)
@@ -59,7 +67,8 @@ class MonitoringAgent:
         return {
             "analysis": response.content,
             "airflow": airflow_logs,
-            "databricks": databricks_runs
+            "databricks": databricks_runs,
+            "snowflake": snowflake
         }
 
     def collect_airflow(self, dag_id, dag_run_id, notes):
@@ -121,6 +130,18 @@ class MonitoringAgent:
             outputs.append(output)
 
         return {"run_details": details, "outputs": outputs}
+
+    @staticmethod
+    def collect_snowflake(notes):
+
+        if not is_configured():
+            return "Not set up"
+
+        try:
+            return get_snowflake_status()
+        except SnowflakeError as error:
+            notes.append(f"Snowflake could not be checked: {error}")
+            return "Not available"
 
     @staticmethod
     def extract_databricks_run_id(logs: str):
