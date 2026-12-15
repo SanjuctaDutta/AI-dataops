@@ -1,0 +1,56 @@
+Employee ETL Pipeline Business Documentation
+
+Purpose
+
+The Employee ETL Pipeline is responsible for preparing employee master data used by downstream analytics and reporting systems. The processed data is consumed by HR dashboards, workforce planning reports, and employee analytics applications.
+
+Business Rules
+
+- Every employee must have a unique Employee ID.
+- Employee names cannot be empty.
+- Department names should be standardized.
+- Records with duplicate Employee IDs should be removed.
+- Employees without a valid department should be flagged for review.
+
+Data Validation Rules
+
+- Remove duplicate records.
+- Trim leading and trailing spaces.
+- Convert employee names to proper case.
+- Validate department values against the approved department list.
+- Ignore rows with missing Employee IDs.
+
+Operational Guidelines
+
+- The pipeline is scheduled to execute daily.
+- Pipeline failures should be investigated immediately.
+- If the source files are missing, the pipeline should fail instead of producing incomplete output.
+- Incremental processing should be preferred over full reloads whenever possible.
+
+Troubleshooting Guidelines
+
+If the pipeline fails:
+
+1. Verify that the source files exist.
+2. Check Airflow task logs.
+3. Check the Databricks job run status.
+4. Review the notebook execution output.
+5. Verify cluster availability.
+6. Confirm that all required storage permissions are available.
+
+Performance Guidelines
+
+- Partition large datasets before writing.
+- Avoid unnecessary Spark actions.
+- Cache DataFrames only when reused multiple times.
+- Select only required columns whenever possible.
+
+Ownership
+
+Pipeline Owner: Data Engineering Team
+
+Support Team: Data Platform Team
+
+Escalation
+
+If repeated failures occur for more than three consecutive executions, notify the Data Engineering team and investigate infrastructure, source system availability, and notebook changes before restarting the pipeline.

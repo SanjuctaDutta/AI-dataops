@@ -1,0 +1,37 @@
+Databricks ETL Best Practices
+
+
+Spark Optimization:
+
+1. Avoid unnecessary data shuffles.
+
+2. Use appropriate partitioning for large datasets.
+
+3. Avoid collecting large datasets using collect().
+
+4. Use cache only when the same dataframe is reused multiple times.
+
+5. Select only required columns instead of reading complete datasets.
+
+
+Delta Lake Best Practices:
+
+- Use Delta tables for ACID transactions.
+- Perform OPTIMIZE on frequently queried tables.
+- Use VACUUM to remove old files.
+
+
+Job Configuration:
+
+- Configure appropriate cluster size.
+- Avoid very large clusters for small workloads.
+- Enable autoscaling when workload size changes.
+
+
+Monitoring:
+
+Monitor:
+- Job execution time
+- Failed tasks
+- Spark stage failures
+- Data quality issues
