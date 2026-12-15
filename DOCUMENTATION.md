@@ -17,6 +17,7 @@ This document explains how the project is built, configured, operated and extend
 11. [Extending the project](#11-extending-the-project)
 12. [Design decisions](#12-design-decisions)
 13. [Known limits](#13-known-limits)
+14. [The Airflow DAG](#14-the-airflow-dag)
 
 ## 1. Overview
 
@@ -34,6 +35,7 @@ This document explains how the project is built, configured, operated and extend
 | Documentation search | ChromaDB, `mistral-embed` |
 | Orchestration | Apache Airflow 3 |
 | Processing | Azure Databricks, PySpark |
+| Serving layer (optional) | Snowflake |
 
 ## 2. Architecture
 
@@ -46,18 +48,20 @@ flowchart TD
     R --> M[Monitoring agent]
     R --> O[Optimization agent]
     R --> D[Documentation agent]
+    R --> S[Snowflake agent]
+    S & M --> SF[(Snowflake)]
     P & O --> CTX[DAG, job and notebook]
     M --> RUNS[Runs, logs and outputs]
     CTX & RUNS --> API[(Airflow and Databricks APIs)]
-    P & M & O & D --> RAG[(ChromaDB)]
-    P & M & O & D --> LLM[Mistral AI]
+    P & M & O & D & S --> RAG[(ChromaDB)]
+    P & M & O & D & S --> LLM[Mistral AI]
     LLM --> ASK
 ```
 
 ### What happens to a question
 
 1. `app.py` or `chainlit_app.py` passes the question to `ask()` in `graph/ask.py`.
-2. The router asks Mistral to classify the question. The reply must match a fixed schema with four allowed values.
+2. The router asks Mistral to classify the question. The reply must match a fixed schema with five allowed values.
 3. LangGraph runs the matching agent.
 4. The agent collects its context, fills in its prompt and calls Mistral.
 5. `ask()` returns the agent's name and the answer. If something raised an error, it returns a readable message instead.
@@ -89,6 +93,9 @@ The state is defined in `graph/state.py`:
 | `tool/airflow_tool.py` | Airflow REST calls |
 | `tool/databricks_tool.py` | Databricks job and run calls |
 | `tool/notebook_tool.py` | Databricks notebook export |
+| `tool/snowflake_tool.py` | Fixed Snowflake checks |
+| `sql/` | Snowflake setup scripts |
+| `dags/` | The Airflow DAG |
 | `rag/` | Loads, indexes and searches `docs/` |
 | `prompts/prompt.py` | All prompts |
 
@@ -116,8 +123,9 @@ flowchart TD
     B --> C{Databricks run ID in the logs?}
     C -- Yes --> D[Read Databricks run and task outputs]
     C -- No --> E[Note that the job was never submitted]
-    D --> F[Search documentation]
-    E --> F
+    D --> S[Check Snowflake, if set up]
+    E --> S
+    S --> F[Search documentation]
     F --> G[Diagnose with Mistral]
 ```
 
@@ -137,6 +145,22 @@ Suggests improvements. It uses the same context as the pipeline agent, including
 Answers only from the files in `docs/`, and names the source file. It does not call Airflow or Databricks. If the documentation does not cover the question, it should say so.
 
 *Example:* "Who should I contact if the pipeline keeps failing?"
+
+### Snowflake agent
+
+Checks that the data arrived and is usable. It is optional: until it is configured, it replies with setup instructions.
+
+It runs three fixed queries:
+
+| Check | Shows |
+|---|---|
+| Table health | Row count, duplicate IDs, missing values, time of last load |
+| Load history | Files loaded by `COPY INTO` in the last 7 days, with row and error counts |
+| Slow queries | The 5 slowest queries mentioning the table in the last 6 days |
+
+The model never writes or runs SQL. If one check fails, the others still run. The monitoring agent also uses the first two checks, so it can spot a run that succeeded but left the table empty or out of date.
+
+*Example:* "Did today's data reach Snowflake?"
 
 ## 4. Documentation search (RAG)
 
@@ -181,6 +205,20 @@ Set these in `.env`. Start from `.env.example`.
 | `DAG_ID` | No | DAG to analyse. Default: `employee_etl_pipeline` |
 | `MISTRAL_MODEL` | No | Chat model. Default: `mistral-large-latest` |
 
+Snowflake settings are optional:
+
+| Variable | Default |
+|---|---|
+| `SNOWFLAKE_ACCOUNT` | None. Format: `ORG-ACCOUNT` |
+| `SNOWFLAKE_USER` | None |
+| `SNOWFLAKE_PRIVATE_KEY_FILE` | None |
+| `SNOWFLAKE_ROLE` | `DATAOPS_READER` |
+| `SNOWFLAKE_WAREHOUSE` | `DATAOPS_WH` |
+| `SNOWFLAKE_DATABASE` | `DATAOPS` |
+| `SNOWFLAKE_SCHEMA` | `HR` |
+| `SNOWFLAKE_TABLE` | `EMPLOYEES` |
+| `SNOWFLAKE_STAGING_TABLE` | `EMPLOYEES_STAGING` |
+
 These are constants in `config.py`:
 
 | Constant | Default | Meaning |
@@ -205,6 +243,8 @@ These are constants in `config.py`:
 
 - Secrets live in `.env`, which Git ignores. Never commit it.
 - Use tokens with read-only permissions where possible. The project never writes to Airflow or Databricks.
+- The Snowflake role can read one table and the load history. Employee rows are never sent to Mistral, only counts. Quoted values in query text and load errors are hidden, but unquoted values, such as numbers, are not.
+- The Snowflake private key is not encrypted. Keep it outside the project and share it with no one.
 - Only selected cluster fields are sent to Mistral. Spark configuration, environment variables and init scripts are left out because they can contain secrets.
 - DAG details, logs, notebook code and notebook output **are** sent to Mistral. Do not print secrets or personal data in them, and check that your organisation allows this.
 - The prompt tells the monitoring agent to treat logs as data, not instructions. This lowers the risk of prompt injection but does not remove it.
@@ -217,7 +257,7 @@ pip install pytest
 python -m pytest
 ```
 
-The 22 tests use fake services and need no keys. They cover routing and its fallback, early failures, unavailable services, log parsing and trimming, job ID detection, removal of cluster secrets and expired-token messages.
+The 32 tests use fake services and need no keys. They cover routing and its fallback, early failures, unavailable services, log parsing and trimming, job ID detection, removal of cluster secrets, Snowflake checks and expired-token messages.
 
 They do not measure the quality of the model's answers. To do that, break the pipeline deliberately in known ways, ask for a diagnosis each time, and record how many are correct.
 
@@ -231,6 +271,7 @@ They do not measure the quality of the model's answers. To do that, break the pi
 | "The documentation index is empty" | The index has not been built | Run `python -m rag.vector_store` |
 | Answers miss recent documentation | The index is out of date | Run the same command again |
 | `ModuleNotFoundError` for `config` or `rag` | Run from the wrong folder | Run commands from the project root |
+| "Snowflake login failed" | Wrong account, user or key, or the trial has ended | Check the `SNOWFLAKE_` settings and SNOWFLAKE.md |
 | "Mistral returned an error" | Invalid key or usage limit | Check `MISTRAL_API_KEY` and your Mistral account |
 
 ## 11. Extending the project
@@ -252,7 +293,7 @@ Put a `.txt` or `.md` file in `docs/` and rebuild the index.
 ### Possible next steps
 
 - Azure Data Factory as a second orchestrator
-- Snowflake as the serving layer, and as a store for incident history
+- Incident history stored in Snowflake, so past fixes can be found
 - Rerunning a failed job after a person approves it
 - Alerts when a run fails, instead of waiting for a question
 
@@ -260,7 +301,7 @@ Put a `.txt` or `.md` file in `docs/` and rebuild the index.
 
 **A router with fixed steps, not free tool choice.** The model picks the agent, but the code decides which APIs to call. This is predictable, cheap and easy to test. The cost is flexibility: the assistant cannot investigate in a way that was not planned.
 
-**Structured output for routing.** Free text such as `monitoring.` would not match a node name and would stop the workflow. A schema with four allowed values, plus a default, avoids that.
+**Structured output for routing.** Free text such as `monitoring.` would not match a node name and would stop the workflow. A schema with five allowed values, plus a default, avoids that.
 
 **Partial answers over failures.** A diagnosis tool is most needed when systems are broken, so the monitoring agent works with whatever it can collect.
 
@@ -273,4 +314,32 @@ Put a `.txt` or `.md` file in `docs/` and rebuild the index.
 - Databricks run IDs are found by matching the Airflow operator's log message `Run submitted with run_id:`. Other operators or message formats are not detected.
 - Job IDs read from Airflow Variables at runtime are not supported.
 - There is no conversation memory.
+- Snowflake checks cover one table with fixed column names.
+- A Snowflake load that fails completely may not appear in the load history. The Airflow log shows the error.
 - Very large notebooks are not trimmed and could exceed the model's input limit.
+
+## 14. The Airflow DAG
+
+`dags/employee_etl_pipeline.py` runs on the Airflow server, not with the assistant.
+
+```mermaid
+flowchart LR
+    A[run_databricks_employee_job] --> B[load_snowflake]
+```
+
+| Task | What it does |
+|---|---|
+| `run_databricks_employee_job` | Starts the Databricks job and waits for it to finish |
+| `load_snowflake` | Calls `LOAD_EMPLOYEES()` in Snowflake. Only exists when `LOAD_SNOWFLAKE` is `True` |
+
+It runs daily at midnight UTC, one run at a time. Each task is retried once after 5 minutes.
+
+### Deploy it
+
+1. Set `DATABRICKS_JOB_ID` to your job's ID. Until you do, Airflow shows an import error for this DAG.
+2. Compare the schedule, connection name and task settings with the DAG already on the server, and carry over anything you need.
+3. Back up the old file and move it out of the DAGs folder. Two files must not use the same DAG ID.
+4. Copy the new file into the DAGs folder.
+5. Check that `airflow dags list-import-errors` shows nothing for it, then trigger a run.
+
+It needs an Airflow connection called `databricks_default`, and `snowflake_default` if the Snowflake step is on.
