@@ -61,6 +61,8 @@ graph/     Router, LangGraph workflow and error handling
 tool/      Airflow, Databricks and Snowflake access
 sql/       Snowflake setup scripts
 dags/      The Airflow DAG, to copy to the Airflow server
+notebooks/ The Databricks notebook that cleans the data
+sample_data/  Invented raw data with deliberate mistakes
 rag/       Document loading, index and search
 prompts/   Prompts
 docs/      Documentation that gets indexed
