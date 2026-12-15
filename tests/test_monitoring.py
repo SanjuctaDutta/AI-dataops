@@ -108,3 +108,25 @@ def test_dag_without_runs(monkeypatch, seen):
         monitoring, "get_dag_runs", lambda dag, limit: {"runs": []}
     )
     assert "no runs yet" in ask()["analysis"]
+
+
+def test_snowflake_status_is_included(monkeypatch, seen):
+    set_logs(monkeypatch, "ok")
+    monkeypatch.setattr(monitoring, "is_configured", lambda: True)
+    monkeypatch.setattr(
+        monitoring, "get_snowflake_status", lambda: {"rows": "EMPTY TABLE"}
+    )
+    ask()
+    assert "EMPTY TABLE" in seen["prompt"]
+
+
+def test_snowflake_error_does_not_stop_the_diagnosis(monkeypatch, seen):
+    set_logs(monkeypatch, "ok")
+    monkeypatch.setattr(monitoring, "is_configured", lambda: True)
+
+    def fail():
+        raise monitoring.SnowflakeError("login failed")
+
+    monkeypatch.setattr(monitoring, "get_snowflake_status", fail)
+    assert ask()["analysis"] == "diagnosis"
+    assert "Snowflake could not be checked: login failed" in seen["prompt"]
