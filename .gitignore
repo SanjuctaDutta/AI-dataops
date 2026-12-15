@@ -19,3 +19,7 @@ chroma_db/
 .chainlit/
 .files/
 .pytest_cache/
+
+# Snowflake keys
+*.p8
+*.pem

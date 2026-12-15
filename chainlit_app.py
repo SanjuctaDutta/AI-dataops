@@ -13,7 +13,8 @@ async def start():
             "• Pipeline Analysis\n"
             "• Pipeline Monitoring\n"
             "• Pipeline Optimization\n"
-            "• Data Engineering Documentation\n\n"
+            "• Data Engineering Documentation\n"
+            "• Snowflake Loads and Data Quality\n\n"
             "Ask me anything about your ETL pipeline."
         )
     ).send()

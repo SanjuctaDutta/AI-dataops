@@ -18,7 +18,8 @@ class Route(BaseModel):
         "pipeline",
         "monitoring",
         "optimization",
-        "documentation"
+        "documentation",
+        "snowflake"
     ] = Field(description="The category of the user's question")
 
 

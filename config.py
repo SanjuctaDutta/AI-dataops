@@ -47,3 +47,21 @@ def trim_text(text, limit: int = MAX_LOG_CHARS) -> str:
     dropped = len(text) - limit
 
     return f"{text[:head]}\n... [{dropped} characters removed] ...\n{text[-tail:]}"
+
+
+# Snowflake is optional. It is used once account, user and key are all set.
+SNOWFLAKE = {
+    "account": os.getenv("SNOWFLAKE_ACCOUNT"),
+    "user": os.getenv("SNOWFLAKE_USER"),
+    "private_key_file": os.path.expanduser(
+        os.getenv("SNOWFLAKE_PRIVATE_KEY_FILE") or ""
+    ),
+    "role": os.getenv("SNOWFLAKE_ROLE", "DATAOPS_READER"),
+    "warehouse": os.getenv("SNOWFLAKE_WAREHOUSE", "DATAOPS_WH"),
+    "database": os.getenv("SNOWFLAKE_DATABASE", "DATAOPS"),
+    "schema": os.getenv("SNOWFLAKE_SCHEMA", "HR"),
+}
+SNOWFLAKE_TABLE = os.getenv("SNOWFLAKE_TABLE", "EMPLOYEES")
+SNOWFLAKE_STAGING_TABLE = os.getenv(
+    "SNOWFLAKE_STAGING_TABLE", "EMPLOYEES_STAGING"
+)

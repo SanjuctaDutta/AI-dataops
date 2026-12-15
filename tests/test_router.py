@@ -17,7 +17,8 @@ class FakeLLM:
 
 
 @pytest.mark.parametrize(
-    "agent", ["pipeline", "monitoring", "optimization", "documentation"]
+    "agent",
+    ["pipeline", "monitoring", "optimization", "documentation", "snowflake"]
 )
 def test_routes_to_chosen_agent(monkeypatch, agent):
     route = router_module.Route(agent=agent)

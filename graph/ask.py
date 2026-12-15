@@ -8,6 +8,7 @@ import requests
 from config import DAG_ID
 from graph.workflow import app
 from tool.databricks_tool import DATABRICKS_HOST
+from tool.snowflake_tool import SnowflakeError
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +56,9 @@ def explain_error(error: Exception) -> str:
             f"Mistral returned an error (HTTP {error.response.status_code}). "
             "Check MISTRAL_API_KEY in .env and your usage limits."
         )
+
+    if isinstance(error, SnowflakeError):
+        return str(error)
 
     if isinstance(error, ValueError):
         return f"I couldn't answer that: {error}"
