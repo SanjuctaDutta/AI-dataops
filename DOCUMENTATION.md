@@ -18,6 +18,7 @@ This document explains how the project is built, configured, operated and extend
 12. [Design decisions](#12-design-decisions)
 13. [Known limits](#13-known-limits)
 14. [The Airflow DAG](#14-the-airflow-dag)
+15. [The Databricks notebook](#15-the-databricks-notebook)
 
 ## 1. Overview
 
@@ -96,6 +97,8 @@ The state is defined in `graph/state.py`:
 | `tool/snowflake_tool.py` | Fixed Snowflake checks |
 | `sql/` | Snowflake setup scripts |
 | `dags/` | The Airflow DAG |
+| `notebooks/` | The Databricks notebook |
+| `sample_data/` | Invented raw data |
 | `rag/` | Loads, indexes and searches `docs/` |
 | `prompts/prompt.py` | All prompts |
 
@@ -257,7 +260,7 @@ pip install pytest
 python -m pytest
 ```
 
-The 32 tests use fake services and need no keys. They cover routing and its fallback, early failures, unavailable services, log parsing and trimming, job ID detection, removal of cluster secrets, Snowflake checks and expired-token messages.
+The 34 tests use fake services and need no keys. Two of them run the notebook on local Spark, and are skipped unless `pyspark` and Java are installed. They cover routing and its fallback, early failures, unavailable services, log parsing and trimming, job ID detection, removal of cluster secrets, Snowflake checks and expired-token messages.
 
 They do not measure the quality of the model's answers. To do that, break the pipeline deliberately in known ways, ask for a diagnosis each time, and record how many are correct.
 
@@ -343,3 +346,51 @@ It runs daily at midnight UTC, one run at a time. Each task is retried once afte
 5. Check that `airflow dags list-import-errors` shows nothing for it, then trigger a run.
 
 It needs an Airflow connection called `databricks_default`, and `snowflake_default` if the Snowflake step is on.
+
+## 15. The Databricks notebook
+
+`notebooks/employee_etl.py` turns the raw CSV files into clean data.
+
+```mermaid
+flowchart LR
+    A[raw/employees] --> B[Clean and check]
+    B --> C[cleaned/employees, Delta]
+    C --> D[exports/employees, Parquet]
+```
+
+| Step | What it does |
+|---|---|
+| Read | Loads every CSV under `raw/employees/` as text |
+| Clean | Trims spaces, sets names to proper case, removes rows without an employee ID |
+| Remove duplicates | Keeps one row per employee: from the newest file, then the most complete |
+| Check departments | Uses the approved spelling, and flags missing or unknown departments and missing names |
+| Save | Overwrites the Delta table |
+| Validate | Fails if an employee ID appears twice |
+| Export | Writes three columns as Parquet for Snowflake |
+
+Flagged rows are kept, with `needs_review` and `review_reason` columns in the Delta table. A misspelled department is flagged, not guessed.
+
+The notebook is a full load: it reads every raw file each time and replaces the output. An employee who is missing from the newest file but present in an older one is therefore kept.
+
+### Set it up
+
+1. Upload `sample_data/raw/` to your ADLS container, so that the file is at `raw/employees/employees.csv`.
+2. Give Databricks access to the container. With Unity Catalog, create a storage credential and an external location for it.
+3. In Databricks, import `notebooks/employee_etl.py` into your workspace.
+4. Run it with `base_path` set to `abfss://CONTAINER@ACCOUNT.dfs.core.windows.net`.
+5. Create a job with this notebook and the same `base_path` parameter.
+6. Copy the job's ID into `DATABRICKS_JOB_ID` in the DAG.
+
+With the sample file, the output should be:
+
+```json
+{
+  "raw_rows": 16,
+  "removed_missing_id": 2,
+  "removed_duplicates": 2,
+  "clean_rows": 12,
+  "needs_review": 4
+}
+```
+
+This summary is the job's output, so the monitoring agent can read it.
